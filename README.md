@@ -35,4 +35,6 @@ DATA_DIR="$(mktemp -d)" node backend.mjs
 
 ## 许可
 
-[ELYU 后端社区许可](LICENSE)：源码可用（Source Available），允许开发独立商业产品，禁止源码本体倒卖。发布前确认作者最终许可；本候选仍未公开。
+[ELYU 后端社区许可 1.0](LICENSE)：源码公开（Source Available），允许商业二次开发、销售独立开发产品和提供收费服务，禁止将 ELYU 源码本身（含修改版）打包倒卖。具体权利与义务以许可全文为准。此版本为开发预览，不是正式生产发行版。
+
+项目预览仓库：[Elsa456-Cc/elyu-v2](https://github.com/Elsa456-Cc/elyu-v2)。
