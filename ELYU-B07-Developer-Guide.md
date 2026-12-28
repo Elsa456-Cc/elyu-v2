@@ -123,4 +123,4 @@ python3 check-docs.py
 
 docs/openapi.json 列出七条路径。docs/contracts.schema.json 的 $defs 提供二十五种结构。docs/routes.md 为接口速查表。维护者修改 backend/protocol/contracts.mjs 后执行 node backend/protocol/generate.mjs 重新生成。文档检查覆盖 JSON Schema、样例和内部引用，未使用完整 OpenAPI 规范校验器。测试脚本可直接复跑，原始历史日志不属于源码包。
 
-当前是私有开发验证包。尚未正式签发或进行真机浏览器验收、真实模型耐久测试。许可见 LICENSE。
+当前是公开源码的本机开发验证包。尚未正式签发或进行真机浏览器验收、真实模型耐久测试。许可见 LICENSE。
