@@ -1,0 +1,23 @@
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.pem
+node_modules/
+
+*.env
+
+# Runtime data, generated output and local credentials
+*.db
+*.db-*
+*.log
+*.log.*
+*.key
+*.p12
+*.pfx
+*.secret
+*.secrets
+secrets/
+work/
+outputs/
+dist/

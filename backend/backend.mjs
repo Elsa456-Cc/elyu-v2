@@ -1,0 +1,13 @@
+import {startServer} from './server/node/server.js';
+import {isAbsolute,relative,resolve,sep} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';
+process.umask(0o077);
+const dir=process.env.DATA_DIR, port=Number(process.env.PORT??8787);
+if(!dir||!isAbsolute(dir)||!Number.isInteger(port)||port<1||port>65535)throw Error('Set absolute DATA_DIR and valid PORT');
+fs.mkdirSync(dir,{recursive:true,mode:0o700});
+const dataDir=fs.realpathSync(dir), rel=relative(fileURLToPath(new URL('.',import.meta.url)),dataDir);
+if(!rel.startsWith('..'+sep)||fs.statSync(dataDir).mode&0o077)throw Error('Use a private external directory (0700)');
+const app=await startServer({config:{AUTO_VAPID:'false',LOCAL_COGNITION_ENABLED:'false'},host:'127.0.0.1',port,dataDir,backendOnly:true,startScheduler:false});
+console.log('Review only, business routes disabled',app.url+'/_healthz');
+for(const signal of ['SIGTERM','SIGINT'])process.once(signal,async()=>{await app.close()});

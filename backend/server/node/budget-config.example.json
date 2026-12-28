@@ -1,0 +1,16 @@
+{
+  "global": {"dailyTokens": 0, "monthlyMicroUsd": 0, "callTokens": 0, "callMicroUsd": 0},
+  "pools": {
+    "general": {"dailyTokens": 0, "monthlyMicroUsd": 0, "callTokens": 0, "callMicroUsd": 0},
+    "voice": {"dailyTokens": 0, "monthlyMicroUsd": 0, "callTokens": 0, "callMicroUsd": 0},
+    "health": {"dailyTokens": 0, "monthlyMicroUsd": 0, "callTokens": 0, "callMicroUsd": 0}
+  },
+  "rates": {
+    "https://example.invalid|replace-with-your-model": {
+      "unit": "tokens",
+      "inputMicroUsdPerMillion": 0,
+      "cachedInputMicroUsdPerMillion": 0,
+      "outputMicroUsdPerMillion": 0
+    }
+  }
+}
