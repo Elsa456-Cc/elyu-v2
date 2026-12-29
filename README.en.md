@@ -4,7 +4,7 @@
 
 AI companionship and interaction backend | 3.8.0 / B12
 
-[Try the demos](docs/DEMO.md#english) · [Deployment guide](docs/DEPLOYMENT.md#english) · [Developer guide (Chinese)](ELYU-B07-Developer-Guide.md) · [API reference (Chinese)](API.md)
+[Try the demos](docs/DEMO.md#english) · [Local development and testing guide](docs/DEPLOYMENT.md#english) · [Developer guide (Chinese)](ELYU-B07-Developer-Guide.md) · [API reference (Chinese)](API.md)
 
 > **Community · QQ group: 479722109**
 > Discuss ELYU, development and usage here, or report reproducible problems via [GitHub Issues](https://github.com/Elsa456-Cc/elyu-v2/issues). Please include the version and reproduction steps; redact credentials and personal data.
@@ -14,6 +14,8 @@ AI companionship and interaction backend | 3.8.0 / B12
 ELYU is a developer-oriented backend for AI companions. It focuses on character behavior, contextual interaction, memory continuity, message receipts, authorization boundaries and cost control. This repository contains backend source, development examples, tests and documentation, not an official client or frontend.
 
 **Development preview.** Local health checks, mock text integration and the legacy HTTP compatibility entry are available for local verification. An explicitly selected DeepSeek text entry can call a real provider using your own credentials and budget. Its release tests use a simulated upstream, not a live paid provider. Production authorization, real model/device/voice/tool end-to-end integration, backup restoration, public deployment and 72-hour endurance on a 2-core/2-GB host remain unverified.
+
+**Deployment limitation:** This release is for development previews and local testing only. Neither local nor public production deployment is supported; do not use it to process real user data. A successful local startup or mock conversation does not establish production readiness.
 
 ## Feature map
 

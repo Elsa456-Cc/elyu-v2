@@ -1,8 +1,8 @@
-# ELYU 本机部署教程 / Local deployment guide
+# ELYU 本机开发测试教程 / Local development and testing guide
 
 [中文首页](../README.md) · [English README](../README.en.md) · [功能演示 / Demos](DEMO.md) · [English below](#english)
 
-**适用 B12 / 3.8.0 开发预览。** 本指南让新人从零在 Linux 本机启动、测试和体验后端，不要求 API 密钥。不是公网生产安装教程。请使用普通用户，不要使用 root，不要打开公网端口。
+**适用 B12 / 3.8.0 开发预览。** 本指南让新人从零在 Linux 本机启动、测试和体验后端，不要求 API 密钥。**本机运行仅限开发测试；当前版本不支持本地或公网正式部署，不应承载真实用户数据。**请使用普通用户，不要使用 root，不要打开公网端口。
 
 ## 第一步 · 准备环境
 
@@ -109,7 +109,7 @@ node examples/archive.mjs
 | 模拟入口提示账户未确认 | 停服后按开发者指南检查恢复码确认状态 |
 | 模型未响应或费用未知 | 使用同一请求编号查询回执，勿自动生成新编号重发 |
 
-**公网前置条件：** 正式身份/设备授权、签名发行、可信安装、HTTPS、密钥与个人数据管理、备份恢复、真实模型与设备/工具/语音端到端、目标资源环境以及耐久测试均需独立验证。B12 未提供生产容器一键安装方式；不要把本机预览绑定至 0.0.0.0 或直接对外开放。正式部署不能靠关闭权限或预算保护完成。
+**正式部署前置条件（本地与公网均适用）：** 正式身份/设备授权、签名发行、可信安装、HTTPS、密钥与个人数据管理、备份恢复、真实模型与设备/工具/语音端到端、目标资源环境以及耐久测试均需独立验证。B12 未提供生产容器一键安装方式；不要把本机预览绑定至 0.0.0.0 或直接对外开放。正式部署不能靠关闭权限或预算保护完成。
 
 ---
 
@@ -117,7 +117,7 @@ node examples/archive.mjs
 
 ## English
 
-**Applies to B12 / 3.8.0 development preview.** This walkthrough is for local development, not public production hosting. Use an ordinary user, not root. Do not expose public ports.
+**Applies to B12 / 3.8.0 development preview.** This walkthrough is for local development and testing only. Neither local nor public production deployment is supported. Do not use this preview to process real user data. Use an ordinary user, not root. Do not expose public ports.
 
 ### 1. Prerequisites
 
@@ -209,4 +209,4 @@ The [legacy HTTP compatibility entry (Chinese)](传统API兼容入口.md) has a 
 
 A healthy response with a chat 404 normally means you started the health-only entry. For port conflicts, stop your own earlier service before continuing. For device/owner issues, consult the developer guide. When billing is uncertain, query the original receipt and check the provider's records.
 
-Formal identity/device authorization, signed releases, trusted installation, HTTPS, credential/data protection, backups and restores, live end-to-end integrations, resource constraints and endurance require independent verification before public use. No production container installer is shipped with B12. Do not bind the local preview to 0.0.0.0 or expose it directly to the internet.
+Formal identity/device authorization, signed releases, trusted installation, HTTPS, credential/data protection, backups and restores, live end-to-end integrations, resource constraints and endurance require independent verification before any production use, whether local or public. No production container installer is shipped with B12. Do not bind the local preview to 0.0.0.0 or expose it directly to the internet.
