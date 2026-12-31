@@ -74,3 +74,7 @@ ELYU source is published free of charge. Its author has not sold the source on a
 Please use the [official repository](https://github.com/Elsa456-Cc/elyu-v2) and its published information.
 
 Project author: **Elsa**.
+
+## Optional watchdog (development preview)
+
+The original startup commands remain unchanged. The separate local supervisor optionally detects an unresponsive or exited child and attempts bounded recovery. It does not replay business requests or authorize production deployment. See [local watchdog validation](docs/WATCHDOG.md).
