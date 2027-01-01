@@ -1,4 +1,6 @@
 // A deployment-wide accounting ledger, not a per-customer account system.
+import {SensitiveDataError} from './shared/sensitive-core.js';
+import {allowedMessage} from './shared/public-errors.js';
 export const POOLS=['general','voice','health'];
 const integer=(n,max=1e12)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
 export class BudgetError extends Error{constructor(code,message,retryAfter=0){super(message);this.name='BudgetError';this.code=code;this.retryAfter=retryAfter}}
@@ -24,7 +26,27 @@ export function planBudget(env,pool,service,url,options){const config=budgetConf
  if(service==='model'){if(rate.unit!=='tokens'||![rate.inputMicroUsdPerMillion,rate.outputMicroUsdPerMillion].every(n=>integer(n))||(rate.cachedInputMicroUsdPerMillion!==undefined&&!integer(rate.cachedInputMicroUsdPerMillion))||(rate.cacheWriteMicroUsdPerMillion!==undefined&&!integer(rate.cacheWriteMicroUsdPerMillion)))throw badConfig();const output=outputLimitOf(body);if(!integer(output,100000)||!output)throw badConfig();const input=estimateInputTokens(options.body);tokens=input+output;const writeDominates=rate.cacheWriteMicroUsdPerMillion>Math.max(rate.inputMicroUsdPerMillion,rate.cachedInputMicroUsdPerMillion??0);const reserveCached=!writeDominates&&rate.cachedInputMicroUsdPerMillion>rate.inputMicroUsdPerMillion?input:0;money=tokenCost(input,output,rate,reserveCached,writeDominates?input:0)}else{if(rate.unit!=='fixed'||!integer(rate.reserveMicroUsd))throw badConfig();money=rate.reserveMicroUsd}
  return {pool,tokens,money,rate,service};
 }
-export function budgetErrorResponse(error){if(error?.name==='SensitiveDataError')return Response.json({error:{code:error.code,message:error.message},localAvailable:true},{status:422,headers:{'Cache-Control':'no-store'}});if(error?.name!=='BudgetError')return null;return Response.json({error:{code:error.code,message:error.message},degraded:true,localAvailable:true},{status:['BUDGET_EXHAUSTED','BUDGET_CALL_LIMIT'].includes(error.code)?429:503,headers:{'Cache-Control':'no-store',...(error.retryAfter?{'Retry-After':String(error.retryAfter)}:{})}})}
+// These are the ledger's public outcomes, not arbitrary exception payloads.
+// Keep the existing safe user guidance, but reconstruct any unrecognized
+// adapter detail instead of forwarding the supplied reason/code/header.
+const PUBLIC_BUDGET_MESSAGES=Object.freeze({
+ BUDGET_CONFIG:[badConfig().message,'预算还没配置好，付费功能暂不可用。'],
+ BUDGET_PRICE:['此服务尚未设置预算计价，已暂停本次调用；其他本地功能不受影响。','此服务尚未设置预算计价，已暂停本次调用。'],
+ BUDGET_CALL_LIMIT:['单次请求超过 Token 或费用上限，请缩短内容或使用本地功能。','本次请求超过预算单次上限。'],
+ BUDGET_EXHAUSTED:['预算计量异常，付费调用已熔断；本地功能仍可使用。','今日 Token 额度不足，已暂停本次调用；可继续查看记录和使用本地功能。','本月预算不足，已暂停本次调用；可继续查看记录和使用本地功能。','预算额度已用完，请稍后重试。'],
+ BUDGET_UNAVAILABLE:['预算服务不可用，已暂停付费请求；本地功能仍可使用。','预算预留失败，未发起付费请求。','预算服务不可用，已暂停本次付费请求。'],
+});
+export function budgetErrorResponse(error){
+ if(error instanceof SensitiveDataError){
+  const safe=new SensitiveDataError(error.code==='SENSITIVE_DATA_BLOCKED'?'SENSITIVE_DATA_BLOCKED':'SENSITIVE_SCAN_FAILED');
+  return Response.json({error:{code:safe.code,message:safe.message},localAvailable:true},{status:422,headers:{'Cache-Control':'no-store'}});
+ }
+ if(!(error instanceof BudgetError))return null;
+ const code=typeof error.code==='string'&&Object.hasOwn(PUBLIC_BUDGET_MESSAGES,error.code)?error.code:'BUDGET_UNAVAILABLE';
+ const messages=PUBLIC_BUDGET_MESSAGES[code],message=allowedMessage(error,messages,messages.at(-1));
+ const retry=Number.isSafeInteger(error.retryAfter)&&error.retryAfter>0&&error.retryAfter<=2678400?error.retryAfter:0;
+ return Response.json({error:{code,message},degraded:true,localAvailable:true},{status:['BUDGET_EXHAUSTED','BUDGET_CALL_LIMIT'].includes(code)?429:503,headers:{'Cache-Control':'no-store',...(retry?{'Retry-After':String(retry)}:{})}});
+}
 function windows(now){const d=new Date(now),day=d.toISOString().slice(0,10),month=day.slice(0,7);return {day,month,dayReset:Date.parse(day)+86400000,monthReset:Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,1)}}
 export class BudgetLedger{
  constructor(storage,env,clock=()=>Date.now()){this.storage=storage;this.sql=storage.sql;this.env=env;this.clock=clock;this.sql.exec('CREATE TABLE IF NOT EXISTS budget_usage (bucket TEXT PRIMARY KEY,value INTEGER NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS budget_receipts (id TEXT PRIMARY KEY,pool TEXT NOT NULL,day TEXT NOT NULL,month TEXT NOT NULL,tokens INTEGER NOT NULL,money INTEGER NOT NULL,state TEXT NOT NULL,created INTEGER NOT NULL)');this.sql.exec('CREATE INDEX IF NOT EXISTS budget_receipts_created ON budget_receipts(created)');this.sql.exec('CREATE TABLE IF NOT EXISTS budget_receipt_holds (id TEXT PRIMARY KEY)')}

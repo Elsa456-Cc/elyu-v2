@@ -1,4 +1,5 @@
 import {BudgetLedger} from './budget-core.js';
+import {createAuthAttemptLedger} from './auth-attempts.js';
 import {lifeBudgetRules} from './life-budget.js';
 const LIMIT = Object.freeze({ perTenMinutes: 10, perDay: 50, globalDay: 300 });
 const TEN_MINUTES = 600_000;
@@ -62,32 +63,12 @@ export class ChatRequestLimiter  {
   async reserveBudget(plan){return this.budgetLedger().reserve(plan)}
   async settleBudget(id,actual){return this.budgetLedger().settle(id,actual)}
   async budgetStatus(){return this.budgetLedger().status()}
-  // Dedicated short-window protection against guessing the shared feature access token.
-  // Only a salted IP digest is persisted; no submitted token or request content is stored.
-  async checkFeatureAuth(ipHash, outcome = 'none') {
-    if (!/^[0-9a-f]{64}$/.test(ipHash) || !['none','failure','success'].includes(outcome)) throw Error('AUTH_ATTEMPT_INPUT');
-    const now = Date.now(), windowMs = 600_000, lockMs = 600_000, maxFailures = 8;
-    return this.ctx.storage.transactionSync(() => {
-      const sql = this.ctx.storage.sql;
-      sql.exec('CREATE TABLE IF NOT EXISTS feature_auth_attempts (ip_hash TEXT PRIMARY KEY, failures INTEGER NOT NULL, window_start INTEGER NOT NULL, blocked_until INTEGER NOT NULL, updated_at INTEGER NOT NULL)');
-      sql.exec('DELETE FROM feature_auth_attempts WHERE updated_at <= ?', now - 86_400_000);
-      const row = sql.exec('SELECT failures,window_start,blocked_until FROM feature_auth_attempts WHERE ip_hash=?', ipHash).toArray()[0];
-      if (row?.blocked_until > now) return {allowed:false,retryAfter:Math.max(1,Math.ceil((row.blocked_until-now)/1000))};
-      if (outcome === 'success') {
-        sql.exec('DELETE FROM feature_auth_attempts WHERE ip_hash=?', ipHash);
-        return {allowed:true};
-      }
-      if (outcome === 'none') return {allowed:true};
-      const tracked = sql.exec('SELECT COUNT(*) AS n FROM feature_auth_attempts').toArray()[0].n;
-      if (!row && tracked >= 50_000) sql.exec('DELETE FROM feature_auth_attempts WHERE ip_hash IN (SELECT ip_hash FROM feature_auth_attempts ORDER BY updated_at ASC LIMIT 5_000)');
-      const fresh = !row || now - row.window_start >= windowMs;
-      const failures = (fresh ? 0 : row.failures) + 1;
-      const windowStart = fresh ? now : row.window_start;
-      const blockedUntil = failures >= maxFailures ? now + lockMs : 0;
-      sql.exec('INSERT INTO feature_auth_attempts (ip_hash,failures,window_start,blocked_until,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(ip_hash) DO UPDATE SET failures=excluded.failures,window_start=excluded.window_start,blocked_until=excluded.blocked_until,updated_at=excluded.updated_at',
-        ipHash, failures, windowStart, blockedUntil, now);
-      return blockedUntil ? {allowed:false,retryAfter:Math.ceil(lockMs/1000)} : {allowed:true};
-    });
+  // All auth domains share the same durable deployment budget. The source
+  // digest is derived by the server; a credential never appears in this store.
+  authAttempts(){return this.authLedger??=(createAuthAttemptLedger(this.ctx.storage))}
+  async checkFeatureAuth(ipHash,outcome='none',domain='feature'){
+    if(!['feature','voice'].includes(domain))throw Error('AUTH_ATTEMPT_INPUT');
+    return this.authAttempts().check(domain,ipHash,outcome,true);
   }
   async consume(hashedIp, kind = 'chat', reserved = 0) {
     const lim=(key,fallback)=>{const n=Number(this.env?.[key]);return Number.isInteger(n)&&n>0?n:fallback}; // deployer-tunable quota

@@ -72,7 +72,9 @@ receipt and duplicate suppression OK 1
 **离线归档**
 `examples/archive.mjs` 输出合成 JSON，包括消息“记住我喜欢阴天”和带来源标记的记忆“喜欢阴天”。不写业务数据库。
 
-**主测试与认知专项**：本次复跑分别为 100/100 和 44/44，失败均为 0。
+**历史演示基线（2026-12-28）**：当时主测试与认知专项分别为 100/100 和 44/44，失败均为 0。最新候选的验收结果见下方。
+
+**2027-01-01 安全加固候选复测（Linux / Node.js 24.24.0）**：后端 124/124（包含原有看门狗）、认知 44/44；终端账户维护、模拟客户端与设备验证、模拟供应商回执及配置脚本均通过；看门狗实测健康就绪和人工停止。未使用真实账号、设备、模型 API 或生产数据。
 
 **接口检查**
 
@@ -106,5 +108,7 @@ Prepare the environment using the [deployment guide](DEPLOYMENT.md#english); kee
 | Cognition tests | `(cd backend && node --require ./test/local-only.cjs --test server/cognition/test/*.test.mjs)` | Cognition service and interaction observation |
 
 Python integration scripts use temporary home directories and synthetic credentials; the DeepSeek test replaces the upstream with a local fixture. The terminal output above was collected on Linux with Node.js v24.24.0 on 28 December 2026. The offline archive contains a synthetic user message, “Remember that I like cloudy days,” and a memory referring to its source. It does not modify a business database.
+
+**January 1, 2027 hardening candidate:** backend 124/124 (including watchdog), cognition 44/44; local account, mock streaming/device proof, synthetic provider receipts and setup integration scripts passed. The watchdog reached readiness and stopped cleanly. No live account, devices, model API or production data were used.
 
 For hands-on mock chat, follow the [local deployment walkthrough](DEPLOYMENT.md#english). For a real provider, consult the [dedicated DeepSeek guide (Chinese)](../ELYU-B10-DeepSeek.md); a real call can incur fees. Local tests are not proof of production deployment, live media/tool integration, or long-term endurance.

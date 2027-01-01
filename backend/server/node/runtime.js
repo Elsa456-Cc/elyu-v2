@@ -1,6 +1,6 @@
 import {ToolPermissions,ownerKeys} from '../../src/tool-permissions.js';
 import {acquireInstanceLock} from './instance-lock.js';
-import fs from 'node:fs';import path from 'node:path';import {generateKeyPairSync,timingSafeEqual} from 'node:crypto';
+import fs from 'node:fs';import path from 'node:path';import {generateKeyPairSync,timingSafeEqual,createHmac,randomBytes} from 'node:crypto';
 import {sameAccount,usableVerifier} from './product-owner-credential.js';
 import {SqliteStorage} from './sqlite.js';
 import {DatabaseSync} from 'node:sqlite';
@@ -218,7 +218,13 @@ export function createRuntime(config,{dataDir,logger,chatScopeAuthority,resolveO
    JOIN owner_roles_v1 r ON r.domain_id=d.domain_id AND r.role_id=d.default_role_id
    JOIN product_owner_account_v1 a ON a.domain_id=d.domain_id WHERE d.slot=1`).toArray()[0])
  });
- const localProductOwnerAccount=localProduct.api;
+ // Only trusted HTTP adapters pass the actual transport source here. The
+ // owner's offline CLI continues using the independent, private OS boundary;
+ // no request data can clear the deployment-wide attempt ledger.
+ const localProductOwnerAccount=Object.freeze({...localProduct.api,
+  checkAuthAttempt(source){if(closed)throw Error('AUTH_ATTEMPTS_UNAVAILABLE');return chat.authAttempts().check('owner',authSource(source),'none')},
+  beginAuthAttempt(source){if(closed)throw Error('AUTH_ATTEMPTS_UNAVAILABLE');return chat.authAttempts().begin('owner',authSource(source))}
+ });
  const localOwnerFlow=createLocalOwnerInitialization({resolveLocalAdministrator,
   resolveLocalOwnerDecision:productMode?localProduct.resolveOwnerDecision:resolveLocalOwnerDecision,
   resolveOwnerEnrollment:productMode?localProduct.resolveEnrollment:undefined,
@@ -239,7 +245,25 @@ export function createRuntime(config,{dataDir,logger,chatScopeAuthority,resolveO
  // Normal main has no mounted task producer; observation never opens the task store.
  const localTaskObservations=createLocalTaskObservation({taskState:taskObservationState,
   resolveTaskObservationScope,isOpen:()=>!closed});
- const chat=new ChatRequestLimiter({storage:storage('chat-limits')},env),voice=new VoiceRequestLimiter({storage:storage('voice-limits')},env);
+ const chatStorage=storage('chat-limits'),chat=new ChatRequestLimiter({storage:chatStorage},env),voice=new VoiceRequestLimiter({storage:storage('voice-limits')},env);
+ // Persistent, installation-specific source-digest salt. No raw address,
+ // password, recovery code or token is written into the attempt ledger.
+ let authSalt;
+ function authSource(source){
+  if(typeof source!=='string'||source.length>128||!source.trim())throw Error('AUTH_SOURCE_UNAVAILABLE');
+  if(!authSalt)authSalt=chatStorage.transactionSync(()=>{
+   const sql=chatStorage.sql;
+   sql.exec('CREATE TABLE IF NOT EXISTS auth_source_salt_v1 (slot INTEGER PRIMARY KEY CHECK(slot=1), salt BLOB NOT NULL CHECK(length(salt)=32)) STRICT');
+   const prior=sql.exec('SELECT salt FROM auth_source_salt_v1 WHERE slot=1').toArray()[0]?.salt;
+   if(prior instanceof Uint8Array&&prior.byteLength===32)return Buffer.from(prior);
+   if(prior!==undefined)throw Error('AUTH_SOURCE_UNAVAILABLE');
+   const salt=randomBytes(32);sql.exec('INSERT INTO auth_source_salt_v1 VALUES (1,?)',salt);
+   const check=sql.exec('SELECT salt FROM auth_source_salt_v1 WHERE slot=1').toArray()[0]?.salt;
+   if(!(check instanceof Uint8Array)||check.byteLength!==32||!timingSafeEqual(check,salt))throw Error('AUTH_SOURCE_UNAVAILABLE');
+   return salt;
+  });
+  return createHmac('sha256',authSalt).update(source,'utf8').digest('hex');
+ }
  env.CHAT_LIMITER={getByName:()=>chat};env.VOICE_LIMITER={getByName:()=>voice};
  const sql=storage('coordinator').sql,core=new CheckinCoordinatorCore(sql,env),habits=new HabitPushCore(sql,env);
  const toolPermissions=new ToolPermissions(sql,()=>Date.now(),config);
@@ -283,6 +307,6 @@ export function createRuntime(config,{dataDir,logger,chatScopeAuthority,resolveO
  const {tick,stop}=createBackgroundScheduler({habits:signal=>habits.scheduled({signal}),checkin:signal=>core.scheduled({signal}),proactive:signal=>proactive.scheduled({signal})},{logger});
  let closing;
  coordinator.scheduled=tick;env.CHECKIN_COORDINATOR={getByName:()=>coordinator};
- return {env,tick,sourceObservations,toolAccountObservations,hostScopeProvenance,...(localOwnerChatScope?{localOwnerChatScope}:{}),...(localOwnerDeviceCredentials?{localOwnerDeviceCredentials,localOwnerAuthorityEvents}:{}),ownerDomainRecords,localOwnerInitialization,localProductOwnerAccount,localTaskObservations,localTimeObservations,hasControlOwner:ownerKeys(config).length>0,async verifyControlOwner(key){if(closed)return false;try{return !!await toolPermissions.ownerHash(key)}catch{return false}},ready(){return !closed&&stores.every(s=>s.sql.exec('SELECT 1 AS n').toArray()[0]?.n===1)},close(){return closing??=(async()=>{closed=true;notifyOwnerConsumers();authorityListeners.clear();try{await stop()}finally{cleanup()}})()}};
+ return {env,tick,checkSiteAuth(source,outcome){if(closed)throw Error('AUTH_ATTEMPTS_UNAVAILABLE');return chat.authAttempts().check('site',authSource(source),outcome)},sourceObservations,toolAccountObservations,hostScopeProvenance,...(localOwnerChatScope?{localOwnerChatScope}:{}),...(localOwnerDeviceCredentials?{localOwnerDeviceCredentials,localOwnerAuthorityEvents}:{}),ownerDomainRecords,localOwnerInitialization,localProductOwnerAccount,localTaskObservations,localTimeObservations,hasControlOwner:ownerKeys(config).length>0,async verifyControlOwner(key){if(closed)return false;try{return !!await toolPermissions.ownerHash(key)}catch{return false}},ready(){return !closed&&stores.every(s=>s.sql.exec('SELECT 1 AS n').toArray()[0]?.n===1)},close(){return closing??=(async()=>{closed=true;notifyOwnerConsumers();authorityListeners.clear();try{await stop()}finally{cleanup()}})()}};
  }catch(e){try{cleanup()}catch{}throw e}
 }

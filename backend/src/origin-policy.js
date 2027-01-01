@@ -54,7 +54,7 @@ export async function checkSharedTokenProtected(request,env={},{
  const key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
  try {
   const result=await env.CHAT_LIMITER.getByName('chat-global').checkFeatureAuth(key,
-   authorized?'success':provided?'failure':'none');
+   authorized?'success':provided?'failure':'none',scope);
   if(!result.allowed)return {configured,provided,authorized:false,rateLimited:true,retryAfter:result.retryAfter};
   return {configured,provided,authorized};
  } catch {

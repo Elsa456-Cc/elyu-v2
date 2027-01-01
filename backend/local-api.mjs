@@ -30,7 +30,7 @@ for(const path of [root,dataDir,join(root,'scope.json'),dbPath]){
 }
 const scope=Object.freeze(JSON.parse(fs.readFileSync(join(root,'scope.json'),'utf8')));
 if(scope.roleId!=='default'||Object.keys(scope).length!==3)throw Error('LOCAL_SCOPE_REQUIRED');
-let running=true,active=null,loginBusy=false,attempts=[],streaming=false;
+let running=true,active=null,loginBusy=false,streaming=false;
 const frames=new WeakMap();
 const issue=(action,value)=>{const frame=Object.freeze({});frames.set(frame,{action,value});return frame};
 const resolve=(frame,action)=>running&&frames.get(frame)?.action===action?frames.get(frame).value:null;
@@ -124,7 +124,7 @@ async function stream(s,message,res,version){
 const paths=new Set(routes.filter(([method])=>method==='POST').map(([,path])=>path));
 async function route(req,res){
  const send=(status,data)=>{
-  if(status===503)validate('Health',data);
+  if(status===503&&req.url==='/_healthz')validate('Health',data);
   else if(status>=400)validate('ErrorBody',data);
   else validate(routes.find(([,path])=>path===req.url)[3],data);
   res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data))};
@@ -150,12 +150,14 @@ async function route(req,res){
  const valid=name=>{try{validate(name,body);return true}catch{return false}};
  if(path==='/api/owner-local/sign-in'){
   if(!valid('Login'))return fail(400,'PASSWORD_REQUIRED');
-  attempts=attempts.filter(t=>Date.now()-t<60000);
-  if(loginBusy||attempts.length>=8)return fail(429,'BUSY');
-  attempts.push(Date.now());loginBusy=true;
+  if(loginBusy)return fail(429,'BUSY');
+  let attempt;try{attempt=owner.beginAuthAttempt(req.socket.remoteAddress)}catch{return fail(503,'UNAVAILABLE')}
+  if(!attempt?.allowed){if(!attempt||attempt.allowed!==false)return fail(503,'UNAVAILABLE');res.setHeader('Retry-After',String(attempt.retryAfter));return fail(429,'BUSY')}
+  loginBusy=true;let proofVerified=false;
   try{
    const login=await owner.signIn(accountFrame('signIn'),body.password);
    if(!login.sessionToken)return fail(401,'LOGIN_REQUIRED');
+   proofVerified=true;
    if(!running||res.destroyed||login.recoverySaveStatus!=='SAVED_CONFIRMED'){
     owner.logout(accountFrame('logout'),login.sessionToken);return fail(409,'CHECK_RECOVERY')
    }
@@ -165,7 +167,7 @@ async function route(req,res){
    const next=challenge(s);
    if(!next){terminate();return fail(409,'DEVICE_UNAVAILABLE')}
    return send(200,{sessionToken:s.token,...next});
-  }finally{loginBusy=false}
+  }finally{loginBusy=false;try{attempt.finish(proofVerified)}catch{/* Keep the conservative reservation until expiry. */}}
  }
  const s=active;
  if(!s||req.headers.authorization!=='Bearer '+s.token||!current(s))return fail(401,'LOGIN_REQUIRED');

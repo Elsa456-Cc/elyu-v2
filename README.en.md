@@ -49,6 +49,10 @@ In another terminal, run `curl http://127.0.0.1:8787/_healthz`. A successful res
 
 For a fresh checkout, mock conversation setup, and optional provider configuration, follow the [deployment guide](docs/DEPLOYMENT.md#english).
 
+## Authentication and diagnostics (development preview)
+
+Authentication failure handling and error responses have been hardened while retaining the existing account, device and business boundaries. On a rate-limit response, wait as directed rather than retrying repeatedly, restarting the server or disabling protection. The local preview is not a multi-tenant account service or a production security guarantee. See the [developer integration guide](ELYU-B07-Developer-Guide.md).
+
 ## Local demo
 
 ![Local test-output replay: streaming, receipts and deduplication](docs/assets/local-demo.gif)

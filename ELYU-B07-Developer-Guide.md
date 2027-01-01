@@ -1,13 +1,13 @@
-# ELYU B07 开发者接入指南
+# ELYU B12 开发者接入指南
 
 > **社区交流 · QQ 群：479722109**
 > 欢迎交流 ELYU 的使用、开发与问题反馈。反馈请注明版本及复现步骤，并遮挡个人信息与 API 密钥。
 
-本机联调版 · 协议 v1 · Linux / Node.js 24.24.0
+B12 本机开发预览 · 协议 v1 · Linux / Node.js 24.24.0
 
 **目标**　在两个终端里跑通登录、设备验证、窗口授权、接收模拟文本流和注销。没有图形界面。使用临时测试账户，不接公网。后端实际读写本机账户与设备记录。模拟生成器只统计输入字符数，不调用付费模型、不写聊天历史。
 
-服务商预设、环境变量、模拟流回放与限制见 ELYU-B07-Providers.md。
+服务商预设、环境变量、模拟流回放与限制见 [服务商指南](ELYU-B07-Providers.md)。从零准备环境、各入口边界见[本机开发测试教程](docs/DEPLOYMENT.md)。
 
 ## 1　从零跑通
 
@@ -37,6 +37,19 @@ node examples/client.mjs
 
 健康响应应含 "source":"mock"。输入账户口令后，首次连接应看到 enroll OK、lease OK、模拟服务已收到7 个字符和 SSE complete。后续登录会复用登记记录。示例默认演示旧请求，附加 --test 会同时验证 v1 请求和中断流程。用 Ctrl+C 停服。
 
+### 可选：健康服务的看门狗
+
+在**独立临时数据目录**中，从仓库根目录执行：
+
+```sh
+cd backend
+DATA_DIR="$(mktemp -d)" npm run start:watchdog
+```
+
+另开终端以 `curl -fsS http://127.0.0.1:8787/_healthz` 核对健康响应。使用 Ctrl+C 停止守护进程及其管理的子进程。以上是健康入口，不是模拟聊天入口，不能替代下面的账户、设备及聊天联调。
+
+已经另外配置传统兼容入口的开发者，可以在其独立目录中按[兼容入口指南](docs/传统API兼容入口.md)使用 `npm run start:compat:watchdog`。不启用守护时，原启动命令保持有效。看门狗仅尝试有限恢复；异常退出或重启不等于业务操作完成。结果未知时有回执的入口应查询原编号，禁止盲目重发。配置、端口、存储等诊断只报告类别。更多说明见[看门狗](docs/WATCHDOG.md)。
+
 ## 2　开发自己的客户端
 
 服务地址为 http://127.0.0.1:8787 。浏览器开发源固定为 http://127.0.0.1:5173 。请勿混用 localhost。浏览器自动附加 Origin，非浏览器客户端需设置相同来源。本机代理保留 Origin 和 Authorization，改写 Host 到后端，并关闭流缓冲。示例用 Node fetch 复现预检，尚未进行真实浏览器验收。
@@ -50,7 +63,7 @@ node examples/client.mjs
 | 聊天 | POST /api/chat | 提交文本，按 SSE 事件消费 |
 | 注销 | POST /api/owner-local/logout | 请求体为 {}，检查 SESSION_CLOSED |
 
-所有 POST 使用 application/json。登录以外的 POST 需携带 Authorization 头，格式为 Bearer 加空格再加 sessionToken。只在内存持有令牌，禁止记入日志。单活动会话，重新登录替换前一个会话。每分钟最多八次登录尝试。
+所有 POST 使用 application/json。登录以外的 POST 需携带 Authorization 头，格式为 Bearer 加空格再加 sessionToken。只在内存持有令牌，禁止记入日志。此联调入口保持单活动会话，重新登录替换前一个会话。遇登录限速时等待，不要自动循环尝试。
 
 **设备验证**　客户端创建 Ed25519 密钥对，向操作者提供 SPKI DER 公钥的无填充 base64url。只批准自己的公钥。登录返回 action、challengeId、challenge。解码 challenge，检查协议标签、当前操作、公钥和随机编号。签名对象是解码后的原始字节，禁止重新序列化。signature 也使用无填充 base64url。每次挑战有效期 60 秒。首次执行 enroll，随后 lease。已登记设备只需 lease。收到 READY 才能聊天。完整代码见 examples/client.mjs。浏览器需独立管理自己的私钥，不要将示例私钥打进前端包。
 
@@ -108,10 +121,17 @@ node examples/archive.mjs
 | 403 ORIGIN / DEVICE_REQUIRED | 检查来源、已批准公钥和 READY 状态。 |
 | 409 CHECK_RECOVERY | 停服后执行 node backend/owner.mjs confirm。恢复码遗失但保有口令时可用 replace-code。 |
 | 409 IN_PROGRESS | 等待前一个请求关闭，避免并发提交。 |
-| 413 / 415 / 429 | 依次检查请求字节数、JSON 类型和登录频率。 |
+| 413 / 415 / 429 | 依次检查请求字节数、JSON 类型；遇 429 暂停自动重试，按服务端反馈等待。 |
 | 只收到最后一块 | 检查代理缓冲并逐帧解码。不要对 SSE 调用 response.json()。 |
 
-## 6　复测与维护
+## 6　认证、异常与本机安全边界
+
+- 身份与资源范围由服务端和可信授权确认。请求里的昵称、角色名称、页面资料或自报身份不能代替授权。
+- 网络认证遭遇限速时按服务端提示等待，不要自动反复尝试、换连接或重启服务来清除失败状态。合法主人应在受保护的私人终端通过原有账户维护流程处理恢复，不应关闭保护。
+- 遇到无法分类的服务异常，客户端展示安全错误提示。反馈时请提供可公开的错误码与复现环境，勿附密钥、口令、恢复码、聊天原文或内部诊断。
+- 本机兼容入口仅供单用户开发，不是多租户接口。未进行真实前端安全验收、正式代理部署或真实用户数据验收；不得直接开放到公网。
+
+## 7　复测与维护
 
 在空闲端口 8787、5173 下执行。Python 的联调脚本使用 pexpect，文档检查使用 jsonschema。Node 测试无第三方 npm 依赖。
 
@@ -122,5 +142,7 @@ python3 check-docs.py
 ```
 
 docs/openapi.json 列出七条路径。docs/contracts.schema.json 的 $defs 提供二十五种结构。docs/routes.md 为接口速查表。维护者修改 backend/protocol/contracts.mjs 后执行 node backend/protocol/generate.mjs 重新生成。文档检查覆盖 JSON Schema、样例和内部引用，未使用完整 OpenAPI 规范校验器。测试脚本可直接复跑，原始历史日志不属于源码包。
+
+2027-01-01 安全加固候选：后端 124/124、认知 44/44，原有看门狗和独立联调脚本已复测；接口文档仍是七条路径与二十五种结构。运行范围和复现实例见[功能演示](docs/DEMO.md)。
 
 当前是公开源码的本机开发验证包。尚未正式签发或进行真机浏览器验收、真实模型耐久测试。许可见 LICENSE。

@@ -20,7 +20,9 @@ const fields=Object.freeze({
 });
 const actions=Object.freeze({'claim':'confirmRegistration','sign-in':'signIn','status':'sessionStatus','role-status':'roleStatus','pair-device':'pairDevice','device-status':'deviceStatus','unpair-device':'unpairDevice','logout':'logout','logout-all':'logoutAll','recover':'recoverAccount','replace-recovery':'replaceRecoveryCode','confirm-recovery-saved':'confirmRecoverySaved','change-password':'changePassword'});
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
-const reply=(data,status=200)=>Response.json(data,{status,headers});
+const reply=(data,status=200,extra={})=>Response.json(data,{status,headers:{...headers,...extra}});
+const authUnavailable=()=>reply({status:'UNKNOWN',reason:'LOCAL_ACCOUNT_AUTH_LIMITER_UNAVAILABLE'},503);
+const authLimited=retryAfter=>reply({status:'UNKNOWN',reason:'LOCAL_ACCOUNT_AUTH_RATE_LIMITED'},429,{'Retry-After':String(retryAfter)});
 const denied=()=>reply({status:'UNKNOWN',reason:'LOCAL_PRODUCT_ACCOUNT_UNAVAILABLE'},403);
 const bad=()=>reply({status:'UNKNOWN',reason:'INVALID_LOCAL_ACCOUNT_REQUEST'},400);
 const isPlain=o=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.getPrototypeOf(o)===Object.prototype;
@@ -31,6 +33,7 @@ export function createLocalOwnerHttpBinding(host){
  if(!host||!['resolveLocalAdministrator','requestApproval','resolveLocalOwnerHandoff'].every(k=>typeof host[k]==='function'))throw Error('LOCAL_OWNER_HOST_AUTHORITY_REQUIRED');
  const frames=new WeakMap();
  const deviceActions=new Set(['pairDevice','deviceStatus','unpairDevice']);
+ const proofActions=new Set(['claim','sign-in','recover','replace-recovery','confirm-recovery-saved','change-password','logout-all']);
  const deviceKeys=['domainId','deploymentId','deviceId'];
  const runtimeOptions=Object.freeze({
   resolveLocalAdministrator:(...args)=>host.resolveLocalAdministrator(...args),
@@ -57,7 +60,7 @@ export function createLocalOwnerHttpBinding(host){
   enableLocalOwnerClaimCodes:true,enableLocalOwnerRecoveryCodes:true,enableLocalProductSessions:true,
   ...(host.deviceCredentialOptions?{localOwnerDeviceCredentials:host.deviceCredentialOptions}:{})
  });
- async function fetch(request,account){
+ async function fetch(request,account,source='127.0.0.1'){
   const url=new URL(request.url);if(!url.pathname.startsWith(PATH))return null;
   const operation=url.pathname.slice(PATH.length);
   if(!Object.hasOwn(fields,operation)||url.search)return reply({status:'UNKNOWN',reason:'LOCAL_ACCOUNT_NOT_FOUND'},404);
@@ -71,9 +74,16 @@ export function createLocalOwnerHttpBinding(host){
   try{body=await request.json()}catch{return bad()}
   const required=fields[operation];
   if(!isPlain(body)||Object.keys(body).length!==required.length||!required.every(k=>Object.hasOwn(body,k)&&typeof body[k]==='string'&&body[k].length>0&&body[k].length<=256))return bad();
-  const action=actions[operation];let frame;
+  const action=actions[operation];let frame,attempt,proofVerified=false;
   try{
    if(request.signal.aborted)return denied();
+   if(proofActions.has(operation)){
+    // Once a bucket is locked, do not keep asking the trusted host for
+    // approval. The atomic reservation below rechecks after any approval.
+    let check;try{check=account.checkAuthAttempt(source)}catch{return authUnavailable()}
+    if(!check||typeof check.allowed!=='boolean')return authUnavailable();
+    if(!check.allowed)return authLimited(check.retryAfter);
+   }
    // No password, claim, recovery code or session token is sent to the host
    // producer. It must establish the request-specific current approval itself.
    const permission=host.requestApproval(Object.freeze({action,origin:url.origin,signal:request.signal}));
@@ -83,6 +93,14 @@ export function createLocalOwnerHttpBinding(host){
    if((operation==='claim'&&(typeof intent!=='object'||!intent))||(operation!=='claim'&&intent!==null))return denied();
    frame=Object.freeze({});
    frames.set(frame,{raw:permission.frame,action,intent,signal:request.signal});
+   if(proofActions.has(operation)){
+    // The source argument is set only by the trusted transport; no incoming
+    // request header or body may select the account bucket or source.
+    try{attempt=account.beginAuthAttempt(source)}catch{return authUnavailable()}
+    if(!attempt||typeof attempt.allowed!=='boolean')return authUnavailable();
+    if(!attempt.allowed)return authLimited(attempt.retryAfter);
+    if(typeof attempt.finish!=='function')return authUnavailable();
+   }
    let result;
    switch(operation){
     case 'claim':result=await account.confirmRegistration(frame,intent,body.password,body.repeat,body.claimCode);break;
@@ -99,6 +117,7 @@ export function createLocalOwnerHttpBinding(host){
     case 'confirm-recovery-saved':result=await account.confirmRecoverySaved(frame,body.password,body.recoveryCode);break;
     case 'change-password':result=await account.changePassword(frame,body.currentPassword,body.password,body.repeat);break;
    }
+   proofVerified=['RECORDED','SESSION_ACTIVE','SESSION_CLOSED'].includes(result?.status);
    if(request.signal.aborted||!result)return denied();
    // Check host consent again at the sensitive delivery boundary. A completed
    // transaction must not be represented as rolled back just because its raw
@@ -111,7 +130,7 @@ export function createLocalOwnerHttpBinding(host){
    if(result.status==='WAIT_REVIEW')return reply(result,409);
    return denied();
   }catch{return denied()}
-  finally{if(frame)frames.delete(frame)}
+  finally{if(frame)frames.delete(frame);try{attempt?.finish?.(proofVerified)}catch{/* A committed action is not undone; reservation naturally expires. */}}
  }
  // Private embedding seam only. It reuses the same independently approved
  // role observation and destroys the one-shot frame; no HTTP route added.

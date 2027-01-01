@@ -1,16 +1,12 @@
-import http from 'node:http';import fs from 'node:fs';import fsp from 'node:fs/promises';import path from 'node:path';import {Readable} from 'node:stream';import {pipeline} from 'node:stream/promises';import {isIP} from 'node:net';
+import http from 'node:http';import fs from 'node:fs';import fsp from 'node:fs/promises';import path from 'node:path';import {Readable} from 'node:stream';import {pipeline} from 'node:stream/promises';
 import handler from '../../src/handler.js';import {APP_VERSION} from '../../src/feedback.js';import {siteGateConfig,checkSiteGate} from '../../src/site-gate.js';import {createRuntime} from './runtime.js';
 import {createLocalOwnerHttpBinding} from './local-owner-http.js';
 import {prepareReservedManagement} from '../../src/tool-control-admission.js';
 
-// 来源 IP：只有直连方是受信代理时才看 X-Forwarded-For，并且从右往左取第一个不受信的地址。
-// 最左边的地址是请求方自己写的，可以伪造；右边的才是受信代理追加的。
-export function normalizeIp(value){const v=String(value||'').trim();return v.toLowerCase().startsWith('::ffff:')&&isIP(v.slice(7))===4?v.slice(7):v}
-// TRUSTED_PROXY_IPS 的每一项可以是精确 IP，也可以是 IPv4 网段（如 172.18.0.0/16）。Docker 入口会自动把容器所在的网段加进来，
-// 这样随包的 Caddy 转发过来的请求按真实访客区分，而不是所有人共用 Caddy 的容器地址。
-function ipv4Number(ip){const p=ip.split('.').map(Number);return ((p[0]<<24)>>>0)+(p[1]<<16)+(p[2]<<8)+p[3]}
-export function trustedProxies(list){const exact=new Set(),nets=[];for(const raw of String(list||'').split(',')){const item=raw.trim();if(!item)continue;const m=/^([0-9.]+)\/(\d{1,2})$/.exec(item);if(m){const bits=Number(m[2]);if(isIP(m[1])!==4||bits>32)continue;const mask=bits===0?0:(0xffffffff<<(32-bits))>>>0;nets.push([(ipv4Number(m[1])&mask)>>>0,mask]);continue}const ip=normalizeIp(item);if(isIP(ip))exact.add(ip)}return {has(value){const ip=normalizeIp(value);if(exact.has(ip))return true;if(isIP(ip)!==4||!nets.length)return false;const n=ipv4Number(ip);return nets.some(([net,mask])=>((n&mask)>>>0)===net)}}}
-export function clientIp(peer,forwardedHeader,trusted){const self=normalizeIp(peer)||'unknown';if(!trusted.has(self))return self;const chain=String(forwardedHeader||'').split(',').map(normalizeIp).filter(Boolean);for(let i=chain.length-1;i>=0;i--){if(!isIP(chain[i]))return self;if(!trusted.has(chain[i]))return chain[i]}return self}
+// The local-only entry never honors proxy headers. Future deployment requires
+// explicit exact proxy addresses, rather than trusting a whole Docker network.
+import {normalizeIp,trustedProxies,clientIp} from './proxy-trust.js';
+export {normalizeIp,trustedProxies,clientIp} from './proxy-trust.js';
 
 const MIME={'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webmanifest':'application/manifest+json','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.ico':'image/x-icon','.ttf':'font/ttf','.woff':'font/woff','.woff2':'font/woff2','.mp3':'audio/mpeg','.wav':'audio/wav','.ogg':'audio/ogg','.mp4':'video/mp4','.webm':'video/webm'};
 function staticAssets(publicDir){const root=fs.realpathSync(publicDir);return {async fetch(request){if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});try{const pathname=decodeURIComponent(new URL(request.url).pathname);if(pathname.includes('\\')||pathname.includes('\0')||pathname.split('/').some(p=>p.startsWith('.')))return new Response('Not found',{status:404});const candidate=await fsp.realpath(path.resolve(root,'.'+(pathname==='/'?'/index.html':pathname)));if(!candidate.startsWith(root+path.sep))return new Response('Not found',{status:404});const type=MIME[path.extname(candidate).toLowerCase()];if(!type||!(await fsp.stat(candidate)).isFile())return new Response('Not found',{status:404});const size=(await fsp.stat(candidate)).size;let start=0,end=size-1,status=200;const headers={'Content-Type':type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Content-Security-Policy':"frame-ancestors 'none'",'Accept-Ranges':'bytes'};const range=request.headers.get('Range');if(range){const m=/^bytes=(\d*)-(\d*)$/.exec(range);if(!m||(!m[1]&&!m[2]))return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});if(m[1]){start=Number(m[1]);end=m[2]?Math.min(Number(m[2]),end):end}else start=Math.max(0,size-Number(m[2]));if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>end||start>=size)return new Response(null,{status:416,headers:{'Content-Range':'bytes */'+size}});status=206;headers['Content-Range']='bytes '+start+'-'+end+'/'+size}headers['Content-Length']=String(Math.max(0,end-start+1));return new Response(request.method==='HEAD'||!size?null:Readable.toWeb(fs.createReadStream(candidate,{start,end})),{status,headers})}catch{return new Response('Not found',{status:404})}}}}
@@ -38,7 +34,7 @@ export async function startServer({config={},host='127.0.0.1',port=8787,dataDir,
  const deployment=config.ELYU_DEPLOYMENT_MODE==='true';
  const loopback=value=>['127.0.0.1','::1'].includes(normalizeIp(value));
  if(!deployment && !loopback(host) && host!=='localhost') throw Error('DEVELOPMENT_LOOPBACK_REQUIRED');
- const gateConfig=siteGateConfig(config),gateFailures=new Map(),proxies=trustedProxies(config.TRUSTED_PROXY_IPS);
+ const gateConfig=siteGateConfig(config);
  if(localChat&&(deployment||!gateConfig||host!=='127.0.0.1'||config.PUBLIC_ORIGIN))throw Error('LOCAL_CHAT_FIXTURE_LOOPBACK_BASIC_REQUIRED');
  if(localOwnerHost&&(deployment||localChat||!gateConfig||host!=='127.0.0.1'||config.PUBLIC_ORIGIN))throw Error('LOCAL_OWNER_BINDING_LOOPBACK_REQUIRED');
  const localOwner=localOwnerHost?createLocalOwnerHttpBinding(localOwnerHost):null;
@@ -64,6 +60,8 @@ export async function startServer({config={},host='127.0.0.1',port=8787,dataDir,
  // Asset-free compatibility entrance is explicitly loopback-only. It cannot be composed
  // with owner-local fixtures or deployment mode and has no static files or scheduler.
  if(apiOnly&&(backendOnly||startScheduler||localChat||localOwnerHost||localOwnerScopeHost!==undefined||deployment||host!=='127.0.0.1'||config.PUBLIC_ORIGIN||publicDir)) throw Error('API_ONLY_LOCAL_REQUIRED');
+ const proxies=trustedProxies(deployment?config.TRUSTED_PROXY_IPS:undefined);
+ if(deployment&&!proxies.size)throw Error('TRUSTED_PROXY_IPS_REQUIRED');
  const assets=backendOnly ? null : apiOnly ? {async fetch(request){
   const p=new URL(request.url).pathname;
   if(p==='/'&&['GET','HEAD'].includes(request.method)){
@@ -85,8 +83,9 @@ export async function startServer({config={},host='127.0.0.1',port=8787,dataDir,
  const peer=req.socket.remoteAddress||'unknown',trusted=proxies;
  if(deployment && (!trusted.has(peer) || req.headers['x-forwarded-proto']!=='https')){req.resume();return failure(res,403,'HTTPS_PROXY_REQUIRED')}
  if(!deployment && !loopback(peer)){req.resume();return failure(res,403,'DEVELOPMENT_LOOPBACK_REQUIRED')}
- const ip=clientIp(peer,req.headers['x-forwarded-for'],trusted);
- if(gateConfig){const denied=await checkSiteGate(gateConfig,req.headers.authorization,ip,gateFailures);if(denied){req.resume();res.writeHead(denied.status,{...denied.headers,'Connection':'close'});res.end(req.method==='HEAD'?undefined:denied.body);return}}
+ const ip=deployment?clientIp(peer,req.headers['x-forwarded-for'],trusted):normalizeIp(peer);
+ if(!ip){req.resume();return failure(res,403,'TRUSTED_PROXY_SOURCE_REQUIRED')}
+ if(gateConfig){const denied=await checkSiteGate(gateConfig,req.headers.authorization,ip,runtime.checkSiteAuth);if(denied){req.resume();res.writeHead(denied.status,{...denied.headers,'Connection':'close'});res.end(req.method==='HEAD'?undefined:denied.body);return}}
  const localAllowed=[`localhost:${localPort}`,`127.0.0.1:${localPort}`,`[::1]:${localPort}`];if(publicOrigin?authority!==publicOrigin.host:!localAllowed.includes(authority)){req.resume();return failure(res,403,'BAD_HOST')}
  if(!req.url?.startsWith('/')||req.url.startsWith('//')){req.resume();return failure(res,400,'BAD_URL')}
  const origin=publicOrigin?.origin||'http://'+authority,url=new URL(req.url,origin);if(url.origin!==origin){req.resume();return failure(res,400,'BAD_URL')}
@@ -111,7 +110,7 @@ export async function startServer({config={},host='127.0.0.1',port=8787,dataDir,
  const request=reserve?controlPrepared.build(Buffer.concat(chunks)):new Request(url,{method:req.method,headers,signal:requestAbort.signal,...(!['GET','HEAD'].includes(req.method)&&bytes?{body:Buffer.concat(chunks)}:{})});
  if(!request){if(!res.destroyed)return failure(res,403,'CONTROL_PERMISSION_DENIED');return;}
  if(backendOnly && !new URL(request.url).pathname.startsWith('/api/owner-local/'))return failure(res,404,'NOT_FOUND');
- const result=backendOnly ? await localOwner.fetch(request,runtime.localProductOwnerAccount) : (await localOwner?.fetch(request,runtime.localProductOwnerAccount))??(await localChat?.fetch(request))??await handler.fetch(request,runtime.env);if(res.destroyed)return;res.writeHead(result.status,Object.fromEntries(result.headers));if(result.body&&req.method!=='HEAD')await pipeline(Readable.fromWeb(result.body),res);else res.end();
+ const result=backendOnly ? await localOwner.fetch(request,runtime.localProductOwnerAccount,ip) : (await localOwner?.fetch(request,runtime.localProductOwnerAccount,ip))??(await localChat?.fetch(request))??await handler.fetch(request,runtime.env);if(res.destroyed)return;res.writeHead(result.status,Object.fromEntries(result.headers));if(result.body&&req.method!=='HEAD')await pipeline(Readable.fromWeb(result.body),res);else res.end();
  }catch(e){if(!res.headersSent&&!res.destroyed)failure(res,e.status||500,e.status===413?'TOO_LARGE':e.status===408?'BODY_TIMEOUT':'SERVER_ERROR');else res.destroy();logger.error('Elyu request failed (details withheld)')}finally{res.removeListener('close',disconnect);requestAbort.abort();clearTimeout(deadline);clearTimeout(bodyTimer);if(holdsToolSlot)activeToolPosts--;if(reserve)control--;else ordinary--}
  });
  server.maxConnections=64;server.headersTimeout=20000;server.requestTimeout=60000;server.keepAliveTimeout=5000;

@@ -1,4 +1,5 @@
 import {normalizeModelUsage} from './model-usage.js';
+import {allowedMessage} from './shared/public-errors.js';
 import {REQUEST_BODY_MAX_BYTES} from './shared/history-limits.js';
 import {handleDevices} from './device-bridge.js';
 import {budgetFetch} from './budget-fetch.js';
@@ -246,7 +247,7 @@ async function handleExtension(request, env, kind) {
     if(fallback){let text;try{text=groupReply(result,fallback.format)}catch{return providerFail(incompleteFailure('模型返回未完成，未执行本次操作。'), kind)}result={output_text:String(text||'').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g,'')}}
     let output;
     try{output=parseMemoryResponse(result,{initialSummary});}
-    catch(e){const budgetFailure=budgetErrorResponse(e);if(budgetFailure)return budgetFailure;return reject(502,'INVALID_MODEL_OUTPUT',e.message||'模型返回格式错误');}
+    catch(e){const budgetFailure=budgetErrorResponse(e);if(budgetFailure)return budgetFailure;return reject(502,'INVALID_MODEL_OUTPUT',e instanceof InputError?allowedMessage(e,['模型拒绝了记忆总结请求','模型返回的记忆格式不正确','记忆摘要为空或超出上限；原摘要不会被覆盖'],'模型返回格式错误'):'模型返回格式错误');}
     return response(200,output);
   }catch(error){const budgetFailure=budgetErrorResponse(error);if(budgetFailure)return budgetFailure;
     return providerFail(classifyThrown(error), kind);

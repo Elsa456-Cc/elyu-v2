@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {isIP} from 'node:net';
-import os from 'node:os';
+import {trustedProxyAddresses} from './proxy-trust.js';
 import {pathToFileURL} from 'node:url';
 import {siteGateConfig} from '../../src/site-gate.js';
 import {budgetConfig} from '../../src/budget-core.js';
@@ -14,9 +14,9 @@ function money(value,label){
  const [whole,fraction='']=value.split('.');const result=Number(whole)*1000000+Number(fraction.padEnd(6,'0'));
  if(!Number.isSafeInteger(result)||result<=0)fail(`${label}必须大于零，请检查 .env。`);return result;
 }
-// 容器所在的 Docker 网段：随包的 Caddy 和宿主机网关都在这里面；应用端口不对外发布，外面的访客只能经 Caddy 进来。
-// Caddy 默认丢掉访客自带的 X-Forwarded-For、只写真实来源，所以信任这个网段不会让访客伪造地址。只认私有网段，用 host 网络时不会把公网邻居当成代理。
-export function dockerNetworks(interfaces){if(interfaces===undefined){try{interfaces=os.networkInterfaces()}catch{interfaces={}}}const out=[];for(const list of Object.values(interfaces||{}))for(const a of list||[]){if(a.internal||(a.family!=='IPv4'&&a.family!==4)||typeof a.cidr!=='string')continue;const [ip,bits]=a.cidr.split('/');const [x,y]=ip.split('.').map(Number),privateNet=x===10||(x===172&&y>=16&&y<=31)||(x===192&&y===168);if(privateNet&&isIP(ip)===4&&/^\d{1,2}$/.test(bits)&&Number(bits)>=8&&Number(bits)<=32&&!out.includes(a.cidr))out.push(a.cidr)}return out}
+// Do not infer trusted proxies from container interface addresses/netmasks.
+// dockerConfig is also used for offline validation: a missing proxy list remains
+// missing (an actual deployment listener refuses to start until configured).
 // 可选项：自部署者在 .env 里填了才生效，留空等于没填（不覆盖代码默认值）。docker-compose.yml 原样传进容器。
 export const OPTIONAL_PASSTHROUGH=['ALLOWED_ORIGINS','MODEL_TIMEOUT_MS','AUTO_MEMORY_DEFAULT','VOICE_ENABLED','VOICE_PROVIDER','VOICE_ACCESS_TOKEN','VOICE_OPENAI_API_KEY','OPENAI_TTS_MODEL','VOICE_ELEVENLABS_API_KEY','ELEVENLABS_VOICE_IDS','ELEVENLABS_TTS_MODEL','ELEVENLABS_REALTIME_MODEL','ELEVENLABS_EXPRESSIVE_MODEL','VOICE_MINIMAX_API_KEY','MINIMAX_API_HOST','MINIMAX_VOICE_IDS','MINIMAX_REALTIME_MODEL','MINIMAX_EXPRESSIVE_MODEL','VOICE_FISH_API_KEY','FISH_VOICE_IDS','FISH_TTS_MODEL','VOICE_CUSTOM_URL','VOICE_CUSTOM_API_KEY','VOICE_CUSTOM_VOICE_IDS','VOICE_STT_API_KEY','VOICE_STT_URL','VOICE_STT_MODEL','TOOLS_ENABLED','BRAVE_SEARCH_API_KEY','JINA_API_KEY','OPEN_METEO_API_KEY','TOOLS_WEATHER_NONCOMMERCIAL','TOOLS_READER_HOSTS','GROUP_MODEL_PROFILES','GROUP_MODEL_1_KEY','GROUP_MODEL_2_KEY','GROUP_MODEL_3_KEY','GROUP_MODEL_4_KEY','VAPID_PUBLIC_KEY','VAPID_PRIVATE_KEY','VAPID_SUBJECT','HABIT_PUSH_ENABLED','LIFE_ENABLED','LOCAL_COGNITION','DEVICES_ENABLED','PROACTIVE_ENABLED','AUTONOMY_PROACTIVE','AUTONOMY_DIARY','AUTONOMY_HABIT','AUTONOMY_FREQUENCY','AUTONOMY_QUIET_START','AUTONOMY_QUIET_END','AUTO_VAPID'];
 function count(value,label,fallback,min,max){if(value===undefined||value==='')return fallback;if(!/^[1-9]\d{0,9}$/.test(value)||Number(value)<min||Number(value)>max)fail(`${label}格式不正确，请填 ${min} 到 ${max} 之间的整数，或留空使用默认值 ${fallback}。`);return Number(value)}
@@ -77,7 +77,7 @@ export function dockerConfig(env=process.env,version=process.versions.node,inter
  let life={LIFE_ENABLED:'false'};
  if(env.LIFE_ENABLED==='true'){const daily=env.LIFE_DAILY_BUDGET_USD?money(env.LIFE_DAILY_BUDGET_USD,'LIFE_DAILY_BUDGET_USD 角色生活每日预算'):Math.max(1,Math.floor(monthly/5));if(daily>monthly)fail('LIFE_DAILY_BUDGET_USD 不能超过 MONTHLY_BUDGET_USD，请检查 .env。');life={LIFE_ENABLED:'true',LIFE_DAILY_MICRO_USD:String(daily),LIFE_INPUT_MICRO_USD_PER_MILLION:String(input),LIFE_OUTPUT_MICRO_USD_PER_MILLION:String(output)}}
  else if(env.LIFE_ENABLED&&env.LIFE_ENABLED!=='false')fail('LIFE_ENABLED 只能填 true 或 false，请检查 .env。');
- const trusted=[...String(env.TRUSTED_PROXY_IPS||'').split(',').map(x=>x.trim()).filter(Boolean),...dockerNetworks(interfaces)].join(',');
+ const trusted=trustedProxyAddresses(env.TRUSTED_PROXY_IPS).join(',');
  const optional={};for(const k of OPTIONAL_PASSTHROUGH)if(!blank(env[k]))optional[k]=String(env[k]).trim();
  const base={...env};for(const k of OPTIONAL_PASSTHROUGH)if(blank(env[k]))delete base[k];
  return {...base,...optional,TRUSTED_PROXY_IPS:trusted,HOST:'0.0.0.0',PORT:'8787',DATA_DIR:'/data',ELYU_DEPLOYMENT_MODE:'true',PRIVATE_TEST:'true',BUDGET_ENABLED:'true',PUBLIC_ORIGIN:origin.origin,ALLOW_INSECURE_HTTP:'false',DEFAULT_CHAT_PROVIDER:env.MODEL_PROVIDER,OPENAI_API_KEY:env.MODEL_PROVIDER==='openai'?env.MODEL_API_KEY:'',OPENAI_MODEL:env.MODEL_PROVIDER==='openai'?chatModel:'',DEEPSEEK_MODEL:env.MODEL_PROVIDER==='deepseek'?chatModel:'',GROUP_DEEPSEEK_KEY:env.MODEL_PROVIDER==='deepseek'?env.MODEL_API_KEY:'',VISION_API_KEY:visionKey,VISION_MODEL:visionKey?visionModel:'',BUDGET_CONFIG_JSON:JSON.stringify(budget),...life};

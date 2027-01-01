@@ -2,7 +2,10 @@ import {budgetFetch} from './budget-fetch.js';
 import {budgetErrorResponse} from './budget-core.js';
 import {isAllowedOrigin,checkFeatureAccessProtected} from './origin-policy.js';
 import { validateExtraRequest, buildExtraModelRequest, parseStickerTags, MAX_IMAGE_JSON_BYTES, MAX_VISION_IMAGES } from './extra-logic.js';
-import {extractModelReply} from './chat-logic.js';
+import {extractModelReply,InputError} from './chat-logic.js';
+import {PERSONA_FIELD_LIMITS} from './shared/history-limits.js';
+import {allowedMessage} from './shared/public-errors.js';
+const PUBLIC_INPUT_ERRORS=['请求格式不正确','缺少角色人设','角色名字不能为空','缺少记忆对象','记忆摘要应为文字','记忆摘要不能超过6000个 UTF-8 字节','历史消息超过上限','历史消息格式不正确','画面提问需要1至400字',`一次最多看 ${MAX_VISION_IMAGES} 张图片`,'图片太大，请缩小或重新选择','仅支持 JPEG、PNG、WebP 图片','图片请压缩至180KB以内','图片内容编码错误','图片大小不符合要求','图片格式与内容不一致',...Object.entries(PERSONA_FIELD_LIMITS).flatMap(([name,max])=>[`人设.${name}应为文字`,`人设.${name}不能超过${max}字`])];
 import {modelTimeoutMs} from './model-timeout.js';
 import {classifyUpstream,classifyThrown,refusalOf,refusedFailure,emptyFailure,incompleteFailure,incompleteModelResponse,logProviderFailure} from './provider-errors.js';
 
@@ -42,7 +45,7 @@ export async function handleExtra(request,env,kind){
  const access=await checkFeatureAccessProtected(request,env);if(access.limiterUnavailable)return fail(503,'ACCESS_LIMITER_UNAVAILABLE','访问保护暂不可用');if(access.rateLimited)return reply(429,{error:{code:'ACCESS_RATE_LIMITED',message:'访问口令尝试次数过多，请稍后再试。',retryAfter:access.retryAfter}});if(!access.authorized)return fail(401,'NO_ACCESS','访问口令不正确，请在设置中重新填写');
  let input;
  try{input=validateExtraRequest(await boundedJson(request,kind==='vision'?MAX_IMAGE_JSON_BYTES*MAX_VISION_IMAGES+18000:kind==='sticker'||kind==='avatar'?MAX_IMAGE_JSON_BYTES+18000:18000),kind)}
- catch(error){const budgetFailure=budgetErrorResponse(error);if(budgetFailure)return budgetFailure;return error.message==='TOO_LARGE'?fail(413,'TOO_LARGE','请求太大'):fail(400,'BAD_REQUEST',error.message||'请求数据无效');}
+ catch(error){const budgetFailure=budgetErrorResponse(error);if(budgetFailure)return budgetFailure;return error?.message==='TOO_LARGE'?fail(413,'TOO_LARGE','请求太大'):fail(400,'BAD_REQUEST',error instanceof InputError?allowedMessage(error,PUBLIC_INPUT_ERRORS,'请求数据无效'):'请求数据无效');}
  let quota;
  try{quota=await env.CHAT_LIMITER.getByName('chat-global').consume(await clientHash(request,env.RATE_SALT),kind==='avatar'?'sticker':kind)}
  catch{return fail(503,'LIMITER_UNAVAILABLE','限流服务不可用');}
@@ -60,7 +63,7 @@ export async function handleExtra(request,env,kind){
    if(refusalOf(result,'responses'))return providerFail(refusedFailure('vision'),kind);
    if(incompleteModelResponse(result,{format:'responses',endpoint,model}))return providerFail(incompleteFailure('识图回复未完成。'),kind);
    const content=extractModelReply(result);
-   if(kind==='sticker'){try{return reply(200,{tags:parseStickerTags(content)})}catch(e){return fail(502,'INVALID_MODEL_OUTPUT',e.message)}}
+   if(kind==='sticker'){try{return reply(200,{tags:parseStickerTags(content)})}catch(e){return fail(502,'INVALID_MODEL_OUTPUT',e instanceof InputError?allowedMessage(e,['表情识别结果格式不正确','表情识别结果为空'],'模型返回格式错误'):'模型返回格式错误')}}
    if(!content){const f=emptyFailure();return providerFail({...f,cause:'识图模型没有返回有效内容。',message:'识图模型没有返回有效内容。'+f.hint},kind)}
    if(kind==='avatar')return reply(200,{look:content.replace(/\s+/g,' ').trim().slice(0,300)});
    return reply(200,{reply:content.slice(0,1800)});

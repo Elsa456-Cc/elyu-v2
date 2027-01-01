@@ -1,5 +1,7 @@
 import {isAllowedOrigin,checkFeatureAccessProtected} from './origin-policy.js';
 import {CheckinCoordinatorCore} from './checkin-coordinator.js';
+import {allowedMessage,SUBSCRIPTION_ERRORS,PUSH_CONFIG_ERRORS,PUSH_ERRORS,SENSITIVE_ERRORS} from './shared/public-errors.js';
+const PUBLIC_INPUT_ERRORS=['设置必须是对象','间隔必须为5到1440分钟','每天最多推送1到5条','免打扰时间格式应为HH:MM','无效时区','缺少角色人设','人设字段格式错误','记忆摘要格式错误','主动消息上下文授权无效','此测试部署的设备登记数量已满','无效消息ID','测试推送每小时最多一次',...SUBSCRIPTION_ERRORS,...PUSH_ERRORS,...SENSITIVE_ERRORS];
 const JSON_HEADERS={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const output=(status,data)=>new Response(JSON.stringify(data),{status,headers:JSON_HEADERS});
 async function readSmallJson(request,max=15000){
@@ -23,7 +25,7 @@ export function handleCheckin(request,env){
  return (async()=>{
   let body={};if(method==='POST'&&name!=='activity'&&name!=='disable'&&name!=='test'){
    if(!request.headers.get('Content-Type')?.startsWith('application/json'))return output(415,{error:'只接受JSON'});
-   try{body=await readSmallJson(request)}catch(error){return output(error.message==='TOO_LARGE'?413:400,{error:error.message==='TOO_LARGE'?'请求体过长':'请求数据格式错误'})}
+   try{body=await readSmallJson(request)}catch(error){return output(error?.message==='TOO_LARGE'?413:400,{error:error?.message==='TOO_LARGE'?'请求体过长':'请求数据格式错误'})}
   }
   if(name==='register'){
    const access=await checkFeatureAccessProtected(request,env);if(access.limiterUnavailable)return output(503,{error:'访问保护暂不可用'});if(access.rateLimited)return new Response(JSON.stringify({error:'访问口令尝试次数过多，请稍后再试。'}),{status:429,headers:{...JSON_HEADERS,'Retry-After':String(access.retryAfter)}});if(!access.authorized)return output(401,{error:'请先在设置填写访问口令'});
@@ -33,6 +35,11 @@ export function handleCheckin(request,env){
    const auth=request.headers.get('X-Checkin-Auth');
    const data=name==='register'?await coordinator.register():name==='enable'?await coordinator.enable(auth,body):name==='settings'?await coordinator.update(auth,body):name==='activity'?await coordinator.activity(auth):name==='inbox'?await coordinator.inbox(auth):name==='ack'?await coordinator.ack(auth,body.id):name==='disable'?await coordinator.disable(auth):name==='test'?await coordinator.test(auth):await coordinator.status(auth);
    return output(200,data);
-  }catch(error){const msg=error?.message||'服务端发生错误';return output(msg==='UNAUTHORIZED'?401:/尚未配置|VAPID/.test(msg)?503:400,msg==='UNAUTHORIZED'?{error:'查岗凭据无效，请关闭后重新开启',code:'CHECKIN_UNAUTHORIZED'}:{error:msg})}
+  }catch(error){
+   if(error?.message==='UNAUTHORIZED')return output(401,{error:'查岗凭据无效，请关闭后重新开启',code:'CHECKIN_UNAUTHORIZED'});
+   const setup=allowedMessage(error,PUSH_CONFIG_ERRORS,null);
+   if(setup)return output(503,{error:setup});
+   return output(400,{error:allowedMessage(error,PUBLIC_INPUT_ERRORS,'请求未完成，请检查输入或服务状态')});
+  }
  })();
 }

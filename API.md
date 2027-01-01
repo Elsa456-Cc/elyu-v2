@@ -31,7 +31,7 @@ node examples/client.mjs
 
 ## 对接协议
 
-基址为 http://127.0.0.1:8787 。浏览器开发源固定为 http://127.0.0.1:5173 ，不能混用 localhost。浏览器自动附加 Origin。非浏览器请求也需发送上述 Origin。代理需将 Host 改写到后端，保留 Origin、Authorization，关闭 SSE 缓冲。健康检查 GET /_healthz。业务全部 POST，Content-Type 为 application/json。除登录外均发送 Authorization 头，值为 Bearer 加空格和 sessionToken。会话仅保存在内存，单活动登录，重新登录会替代旧会话。每分钟最多八次登录尝试。
+基址为 http://127.0.0.1:8787 。浏览器开发源固定为 http://127.0.0.1:5173 ，不能混用 localhost。浏览器自动附加 Origin。非浏览器请求也需发送上述 Origin。代理需将 Host 改写到后端，保留 Origin、Authorization，关闭 SSE 缓冲。健康检查 GET /_healthz。业务全部 POST，Content-Type 为 application/json。除登录外均发送 Authorization 头，值为 Bearer 加空格和 sessionToken。客户端仅在内存中保留会话令牌；服务端仍有绑定当前账户的会话记录。此联调入口保持单活动登录，重新登录会替代旧登录。遇登录限速时等待，不要自动循环尝试。
 
 | 顺序 | 路径 | JSON 请求 | 成功条件 |
 | --- | --- | --- | --- |

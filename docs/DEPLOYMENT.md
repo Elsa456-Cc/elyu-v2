@@ -44,6 +44,16 @@ curl -fsS http://127.0.0.1:8787/_healthz
 
 预期 `{"status":"ok"}`。Ctrl+C 停止。默认入口只用于健康验证，不会自动调用模型；Node 自带所需能力，无需 npm install。临时数据仅用于本次开发检查，不要存真实用户数据。
 
+### 可选：使用看门狗
+
+先停止刚才的服务，再在 `backend` 目录内运行：
+
+```sh
+DATA_DIR="$(mktemp -d)" npm run start:watchdog
+```
+
+仍使用同一健康检查地址和 Ctrl+C 停止。看门狗只监测并有限恢复自己的本机子进程；不替你启动其他业务入口，不自动重放请求。需要兼容入口时，按[看门狗说明](WATCHDOG.md)配置后使用对应命令。进程恢复不能证明此前业务执行或费用结算已完成。
+
 ## 第四步 · 体验模拟聊天（可选，无费用）
 
 先停掉第三步的服务，返回仓库根目录。用同一位普通用户操作两个终端。建议在专门的测试账户环境中运行；不要与正式账户或其他入口混用。
@@ -107,6 +117,7 @@ node examples/archive.mjs
 | 健康检查正常，聊天接口 404 | 默认入口仅健康检查；按第四步启动模拟聊天入口 |
 | 端口已被占用 | 先停止自己先前启动的服务，不要强行终止陌生进程 |
 | 模拟入口提示账户未确认 | 停服后按开发者指南检查恢复码确认状态 |
+| 认证尝试受限或暂不可用 | 暂停自动重试，按提示等待或在私人终端核对账户；不要借重启清除认证保护 |
 | 模型未响应或费用未知 | 使用同一请求编号查询回执，勿自动生成新编号重发 |
 
 **正式部署前置条件（本地与公网均适用）：** 正式身份/设备授权、签名发行、可信安装、HTTPS、密钥与个人数据管理、备份恢复、真实模型与设备/工具/语音端到端、目标资源环境以及耐久测试均需独立验证。B12 未提供生产容器一键安装方式；不要把本机预览绑定至 0.0.0.0 或直接对外开放。正式部署不能靠关闭权限或预算保护完成。
@@ -151,6 +162,16 @@ curl -fsS http://127.0.0.1:8787/_healthz
 ```
 
 Expect `{"status":"ok"}`. Ctrl+C stops the server. This entry does not dispatch model calls or expose chat. No npm packages or API key are needed. Do not store real user data in the temporary directory.
+
+#### Optional: local watchdog
+
+Stop the earlier service first, then from `backend`:
+
+```sh
+DATA_DIR="$(mktemp -d)" npm run start:watchdog
+```
+
+Use the same health check and Ctrl+C to stop. The supervisor attempts bounded recovery only for its own local child; it does not replay requests. For the independently configured compatibility entry, see the [watchdog guide](WATCHDOG.md). Process recovery is not proof of prior task completion or billing settlement.
 
 ### 3. Try mock streaming chat
 
@@ -207,6 +228,6 @@ The [legacy HTTP compatibility entry (Chinese)](传统API兼容入口.md) has a 
 
 ### Troubleshooting and production boundary
 
-A healthy response with a chat 404 normally means you started the health-only entry. For port conflicts, stop your own earlier service before continuing. For device/owner issues, consult the developer guide. When billing is uncertain, query the original receipt and check the provider's records.
+A healthy response with a chat 404 normally means you started the health-only entry. For port conflicts, stop your own earlier service before continuing. For device/owner issues, consult the developer guide. When billing is uncertain, query the original receipt and check the provider's records. If authentication is rate limited or temporarily unavailable, stop automatic retries, wait as directed or consult the private account maintenance guide rather than bypassing the protection.
 
 Formal identity/device authorization, signed releases, trusted installation, HTTPS, credential/data protection, backups and restores, live end-to-end integrations, resource constraints and endurance require independent verification before any production use, whether local or public. No production container installer is shipped with B12. Do not bind the local preview to 0.0.0.0 or expose it directly to the internet.

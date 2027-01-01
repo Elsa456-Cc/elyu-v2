@@ -43,7 +43,7 @@ export function validateSync(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw Error('同步数据无效');
   const timeZone = body.timeZone;
   if (typeof timeZone !== 'string' || timeZone.length > 80) throw Error('时区无效');
-  new Intl.DateTimeFormat('en', {timeZone}).format();
+  try{new Intl.DateTimeFormat('en', {timeZone}).format()}catch{throw Error('时区无效')}
   const quiet = body.quiet || {};
   if (!CLOCK.test(quiet.start || '') || !CLOCK.test(quiet.end || '')) throw Error('免打扰时间无效');
   const subscription = body.subscription == null ? null : validateSubscription(body.subscription);
