@@ -8,6 +8,7 @@ AI companionship and interaction backend | 3.8.0 / B12
 
 > **Community · QQ group: 479722109**
 > Discuss ELYU, development and usage here, or report reproducible problems via [GitHub Issues](https://github.com/Elsa456-Cc/elyu-v2/issues). Please include the version and reproduction steps; redact credentials and personal data.
+> **Contribute:** [Guide](CONTRIBUTING.md#english) · [Report an issue](https://github.com/Elsa456-Cc/elyu-v2/issues/new/choose) · [Security reporting](SECURITY.md#english) · [Contributors](https://github.com/Elsa456-Cc/elyu-v2/graphs/contributors). No response or merge schedule is guaranteed.
 
 ## About
 

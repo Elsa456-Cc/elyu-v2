@@ -8,6 +8,7 @@ AI 陪伴与交互后端 | 3.8.0 / B12
 
 > **社区交流 · QQ 群：479722109**
 > 欢迎交流 ELYU 的使用、开发与问题反馈。反馈请注明版本及复现步骤，并遮挡个人信息与 API 密钥。
+> **参与贡献：** [贡献指南](CONTRIBUTING.md) · [反馈问题](https://github.com/Elsa456-Cc/elyu-v2/issues/new/choose) · [安全报告](SECURITY.md) · [贡献者](https://github.com/Elsa456-Cc/elyu-v2/graphs/contributors)。维护者不保证回复或合并时间。
 
 ## 开发者声明
 
